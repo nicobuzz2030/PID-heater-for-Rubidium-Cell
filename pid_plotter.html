@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>PID Tuner – Live Plotter</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@700;800&display=swap');
+
+:root {
+  --bg:       #0a0c10;
+  --panel:    #111318;
+  --border:   #1c2030;
+  --accent:   #7c6cfc;
+  --cyan:     #00e5ff;
+  --green:    #00ff9d;
+  --orange:   #ff9500;
+  --red:      #ff3d5a;
+  --yellow:   #ffe066;
+  --muted:    #3d4760;
+  --text:     #c0cce0;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'JetBrains Mono', monospace;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+
+/* ── Header ── */
+header {
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+header h1 {
+  font-family: 'Syne', sans-serif;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+.tag {
+  font-size: 0.65rem;
+  padding: 2px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+.spacer { flex: 1; }
+
+/* ── Toolbar ── */
+.toolbar {
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+button {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  padding: 7px 16px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  cursor: pointer;
+  background: transparent;
+  color: var(--text);
+  transition: all 0.15s;
+  letter-spacing: 0.04em;
+}
+button:hover { border-color: var(--accent); color: var(--accent); }
+#btn-connect { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+#btn-connect.on { border-color: var(--green); color: var(--green); }
+select {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  padding: 7px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 3px;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-left: auto;
+}
+.dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: background 0.3s;
+}
+.dot.live { background: var(--green); box-shadow: 0 0 6px var(--green); animation: blink 1.2s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+/* ── Layout ── */
+.layout {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  overflow: hidden;
+}
+
+/* ── Charts ── */
+.charts {
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+.chart-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px 16px;
+}
+.chart-card h2 {
+  font-family: 'Syne', sans-serif;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+/* ── Sidebar ── */
+.sidebar {
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.sb-section {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.sb-section h3 {
+  font-family: 'Syne', sans-serif;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+
+/* ── PID sliders ── */
+.pid-row {
+  margin-bottom: 14px;
+}
+.pid-label {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  font-size: 0.72rem;
+}
+.pid-label span:first-child { color: var(--text); font-weight: 700; }
+.pid-label span:last-child  { color: var(--accent); }
+
+input[type=range] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+  height: 3px;
+}
+.pid-inputs {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.pid-inputs input[type=number] {
+  flex: 1;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.7rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 5px 8px;
+  border-radius: 3px;
+  width: 100%;
+}
+.pid-inputs button {
+  font-size: 0.65rem;
+  padding: 5px 10px;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ── Setpoint ── */
+.sp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sp-row label { font-size: 0.72rem; color: var(--muted); min-width: 70px; }
+.sp-row input[type=range] { flex: 1; }
+.sp-row span { font-size: 0.75rem; color: var(--yellow); min-width: 30px; text-align: right; }
+
+/* ── Stats ── */
+.stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.stat-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 10px;
+}
+.stat-box .label { font-size: 0.6rem; color: var(--muted); margin-bottom: 3px; letter-spacing: 0.06em; }
+.stat-box .val   { font-size: 0.95rem; font-weight: 700; color: var(--cyan); }
+.stat-box .val.green  { color: var(--green); }
+.stat-box .val.orange { color: var(--orange); }
+.stat-box .val.red    { color: var(--red); }
+.stat-box .val.yellow { color: var(--yellow); }
+
+/* ── Performance metrics ── */
+.metric-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.metric-row:last-child { border: none; }
+.metric-row .ml { color: var(--muted); }
+.metric-row .mv { color: var(--text); font-weight: 700; }
+
+/* ── Log ── */
+#log {
+  flex: 1;
+  padding: 10px 14px;
+  overflow-y: auto;
+  font-size: 0.65rem;
+  line-height: 1.75;
+  color: var(--muted);
+  max-height: 200px;
+}
+.ll  { }
+.lc  { color: var(--orange); }
+.le  { color: var(--red); }
+
+/* ── Annotations ── */
+.annot-strip {
+  display: flex;
+  gap: 14px;
+  font-size: 0.65rem;
+  color: var(--muted);
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.annot-strip span::before { content: '■ '; }
+.c-sp   { color: #4a5568; }
+.c-out  { color: var(--cyan); }
+.c-p    { color: var(--green); }
+.c-i    { color: var(--orange); }
+.c-d    { color: var(--red); }
+.c-pwm  { color: var(--yellow); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>PID TUNER</h1>
+  <span class="tag">RC CIRCUIT</span>
+  <span class="tag">LIVE</span>
+  <span class="spacer"></span>
+</header>
+
+<div class="toolbar">
+  <button id="btn-connect">▶ Connect</button>
+  <select id="baud">
+    <option value="115200" selected>115200</option>
+    <option value="9600">9600</option>
+    <option value="57600">57600</option>
+  </select>
+  <button id="btn-demo">Demo</button>
+  <button id="btn-clear">Clear</button>
+  <button id="btn-reset-i">Reset Integrator</button>
+  <div class="status">
+    <div class="dot" id="dot"></div>
+    <span id="st">Disconnected</span>
+  </div>
+</div>
+
+<div class="layout">
+
+  <!-- Charts -->
+  <div class="charts">
+    <div class="chart-card">
+      <h2>Output vs Setpoint</h2>
+      <canvas id="c-main" height="160"></canvas>
+      <div class="annot-strip">
+        <span class="c-sp">Setpoint</span>
+        <span class="c-out">Output</span>
+        <span class="c-pwm">PWM Drive</span>
+      </div>
+    </div>
+    <div class="chart-card">
+      <h2>PID Term Contributions</h2>
+      <canvas id="c-terms" height="140"></canvas>
+      <div class="annot-strip">
+        <span class="c-p">P term</span>
+        <span class="c-i">I term</span>
+        <span class="c-d">D term</span>
+      </div>
+    </div>
+    <div class="chart-card">
+      <h2>Error Signal</h2>
+      <canvas id="c-error" height="100"></canvas>
+    </div>
+  </div>
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+
+    <!-- PID Gains -->
+    <div class="sb-section">
+      <h3>PID Gains</h3>
+
+      <div class="pid-row">
+        <div class="pid-label">
+          <span>Kp — Proportional</span>
+          <span id="kp-val">12.600</span>
+        </div>
+        <input type="range" id="kp-sl" min="0" max="30" step="0.1" value="12.6">
+        <div class="pid-inputs">
+          <input type="number" id="kp-in" value="12.6" step="0.1" min="0" max="30">
+          <button onclick="sendGain('P', document.getElementById('kp-in').value)">Send</button>
+        </div>
+      </div>
+
+      <div class="pid-row">
+        <div class="pid-label">
+          <span>Ki — Integral</span>
+          <span id="ki-val">0.157000</span>
+        </div>
+        <input type="range" id="ki-sl" min="0" max="2" step="0.001" value="0.157">
+        <div class="pid-inputs">
+          <input type="number" id="ki-in" value="0.157" step="0.001" min="0" max="2">
+          <button onclick="sendGain('I', document.getElementById('ki-in').value)">Send</button>
+        </div>
+      </div>
+
+      <div class="pid-row">
+        <div class="pid-label">
+          <span>Kd — Derivative</span>
+          <span id="kd-val">0.039000</span>
+        </div>
+        <input type="range" id="kd-sl" min="0" max="1" step="0.001" value="0.039">
+        <div class="pid-inputs">
+          <input type="number" id="kd-in" value="0.039" step="0.001" min="0" max="1">
+          <button onclick="sendGain('D', document.getElementById('kd-in').value)">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Setpoint -->
+    <div class="sb-section">
+      <h3>Setpoint</h3>
+      <div class="sp-row">
+        <label>Target</label>
+        <input type="range" id="sp-sl" min="0" max="255" step="1" value="128">
+        <span id="sp-val">128</span>
+      </div>
+      <button style="width:100%;margin-top:4px" onclick="sendSetpoint()">Send Setpoint</button>
+    </div>
+
+    <!-- Live Stats -->
+    <div class="sb-section">
+      <h3>Live Stats</h3>
+      <div class="stat-grid">
+        <div class="stat-box"><div class="label">OUTPUT</div><div class="val green" id="s-out">—</div></div>
+        <div class="stat-box"><div class="label">ERROR</div><div class="val red" id="s-err">—</div></div>
+        <div class="stat-box"><div class="label">P TERM</div><div class="val" id="s-p">—</div></div>
+        <div class="stat-box"><div class="label">I TERM</div><div class="val orange" id="s-i">—</div></div>
+        <div class="stat-box"><div class="label">D TERM</div><div class="val red" id="s-d">—</div></div>
+        <div class="stat-box"><div class="label">PWM</div><div class="val yellow" id="s-pwm">—</div></div>
+      </div>
+    </div>
+
+    <!-- Performance -->
+    <div class="sb-section">
+      <h3>Performance</h3>
+      <div class="metric-row"><span class="ml">Overshoot</span><span class="mv" id="m-os">—</span></div>
+      <div class="metric-row"><span class="ml">Steady-state err</span><span class="mv" id="m-ss">—</span></div>
+      <div class="metric-row"><span class="ml">Rise time</span><span class="mv" id="m-rt">—</span></div>
+      <div class="metric-row"><span class="ml">Samples</span><span class="mv" id="m-n">0</span></div>
+    </div>
+
+    <!-- Log -->
+    <div class="sb-section" style="padding-bottom:6px"><h3>Log</h3></div>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+// ── Charts ────────────────────────────────────────────────────
+const MAX = 500;
+
+function makeChart(id, datasets, yOpts={}) {
+  return new Chart(document.getElementById(id).getContext('2d'), {
+    type: 'line',
+    data: { labels: [], datasets },
+    options: {
+      animation: false, responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color:'#3d4760', maxTicksLimit:6, font:{size:10,family:'JetBrains Mono'} }, grid:{color:'#1c2030'} },
+        y: { ticks: { color:'#3d4760', font:{size:10,family:'JetBrains Mono'} }, grid:{color:'#1c2030'}, ...yOpts }
+      }
+    }
+  });
+}
+
+const ds = (label, color, dash=[]) => ({
+  label, data:[], borderColor:color, pointRadius:0,
+  borderWidth: 1.8, borderDash: dash
+});
+
+const chartMain  = makeChart('c-main',  [
+  ds('Setpoint','#3d4760',[4,4]),
+  ds('Output','#00e5ff'),
+  ds('PWM','#ffe066',[2,4])
+], { min:0, max:270 });
+
+const chartTerms = makeChart('c-terms', [
+  ds('P','#00ff9d'),
+  ds('I','#ff9500'),
+  ds('D','#ff3d5a')
+]);
+
+const chartErr   = makeChart('c-error', [
+  ds('Error','#7c6cfc')
+]);
+
+function pushAll(label, sp, out, pwm, p, i, d, err) {
+  const push = (chart, ...vals) => {
+    chart.data.labels.push(label);
+    if (chart.data.labels.length > MAX) chart.data.labels.shift();
+    vals.forEach((v,idx) => {
+      chart.data.datasets[idx].data.push(v);
+      if (chart.data.datasets[idx].data.length > MAX) chart.data.datasets[idx].data.shift();
+    });
+    chart.update('none');
+  };
+  push(chartMain,  sp, out, pwm);
+  push(chartTerms, p, i, d);
+  push(chartErr,   err);
+}
+
+// ── Performance tracking ──────────────────────────────────────
+let perf = { n:0, startTime:null, startSp:null, riseReached:false, riseTime:null, maxOut:0, sp:128 };
+
+function updatePerf(t, out, sp) {
+  perf.n++;
+  document.getElementById('m-n').textContent = perf.n;
+
+  if (perf.sp !== sp) { perf = { ...perf, sp, riseReached:false, riseTime:null, maxOut:out, startTime:t, startSp:out }; }
+  if (!perf.startTime) { perf.startTime = t; perf.startSp = out; }
+
+  if (out > perf.maxOut) perf.maxOut = out;
+
+  const overshoot = sp > 0 ? Math.max(0, ((perf.maxOut - sp) / sp * 100)) : 0;
+  document.getElementById('m-os').textContent = overshoot.toFixed(1) + '%';
+
+  // steady-state error (last 50 samples avg vs sp)
+  const errEl = document.getElementById('m-ss');
+  const lastErr = sp - out;
+  errEl.textContent = lastErr.toFixed(2);
+
+  // rise time: first time output crosses 90% of sp
+  if (!perf.riseReached && out >= 0.9 * sp && sp > 0) {
+    perf.riseReached = true;
+    perf.riseTime = t - perf.startTime;
+    document.getElementById('m-rt').textContent = (perf.riseTime / 1000).toFixed(2) + 's';
+  }
+}
+
+// ── Serial ────────────────────────────────────────────────────
+let port, writer, readRunning = false;
+
+document.getElementById('btn-connect').addEventListener('click', async () => {
+  if (port) { await doDisconnect(); return; }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: parseInt(document.getElementById('baud').value) });
+    writer = port.writable.getWriter();
+    setStatus(true);
+    readRunning = true;
+    readLoop();
+  } catch(e) { log('Connect failed: '+e.message,'e'); }
+});
+
+async function doDisconnect() {
+  readRunning = false;
+  try { writer?.releaseLock(); await port?.close(); } catch(_) {}
+  port = null; writer = null;
+  setStatus(false);
+}
+
+function setStatus(on) {
+  document.getElementById('dot').className = 'dot'+(on?' live':'');
+  document.getElementById('st').textContent = on ? 'Connected' : 'Disconnected';
+  const b = document.getElementById('btn-connect');
+  b.textContent = on ? '■ Disconnect' : '▶ Connect';
+  b.className = on ? 'on' : '';
+}
+
+async function readLoop() {
+  const dec = new TextDecoderStream();
+  port.readable.pipeTo(dec.writable);
+  const stream = dec.readable.pipeThrough(new TransformStream(new LineBreaker()));
+  const reader = stream.getReader();
+  try {
+    while (readRunning) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      handleLine(value);
+    }
+  } catch(e) { if (readRunning) log('Read error: '+e.message,'e'); }
+}
+
+class LineBreaker {
+  constructor() { this.buf=''; }
+  transform(c,ctrl) {
+    this.buf+=c;
+    const lines=this.buf.split('\n');
+    this.buf=lines.pop();
+    lines.forEach(l=>ctrl.enqueue(l.trim()));
+  }
+  flush(ctrl){if(this.buf)ctrl.enqueue(this.buf);}
+}
+
+async function sendCmd(cmd) {
+  if (!writer) { log('Not connected','e'); return; }
+  const enc = new TextEncoder();
+  await writer.write(enc.encode(cmd+'\n'));
+  log('→ '+cmd,'c');
+}
+
+// ── Gains & setpoint UI ───────────────────────────────────────
+['kp','ki','kd'].forEach(k => {
+  const sl = document.getElementById(k+'-sl');
+  const inp = document.getElementById(k+'-in');
+  const lbl = document.getElementById(k+'-val');
+  sl.addEventListener('input', () => {
+    inp.value = parseFloat(sl.value).toFixed(k==='kp'?3:6);
+    lbl.textContent = inp.value;
+  });
+  inp.addEventListener('input', () => {
+    sl.value = inp.value;
+    lbl.textContent = parseFloat(inp.value).toFixed(k==='kp'?3:6);
+  });
+});
+
+document.getElementById('sp-sl').addEventListener('input', function() {
+  document.getElementById('sp-val').textContent = this.value;
+});
+
+function sendGain(type, val) { sendCmd(type+':'+parseFloat(val)); }
+function sendSetpoint() { sendCmd('S:'+document.getElementById('sp-sl').value); }
+
+document.getElementById('btn-reset-i').addEventListener('click', () => sendCmd('R'));
+
+// ── Parse line ────────────────────────────────────────────────
+function handleLine(line) {
+  if (!line || line.startsWith('TIME')) return;
+  if (line.startsWith('#')) { log(line,'c'); return; }
+
+  const p = line.split(',');
+  if (p.length < 11) return;
+
+  const [t,sp,out,err,pT,iT,dT,pwm,kp,ki,kd] = p.map(Number);
+  const label = (t/1000).toFixed(2)+'s';
+
+  pushAll(label, sp, out, pwm, pT, iT, dT, err);
+  updatePerf(t, out, sp);
+
+  document.getElementById('s-out').textContent = out.toFixed(1);
+  document.getElementById('s-err').textContent = err.toFixed(2);
+  document.getElementById('s-p').textContent   = pT.toFixed(2);
+  document.getElementById('s-i').textContent   = iT.toFixed(2);
+  document.getElementById('s-d').textContent   = dT.toFixed(2);
+  document.getElementById('s-pwm').textContent = parseInt(pwm);
+
+  // Keep slider displays in sync if Arduino sends back coefficients
+  ['kp','ki','kd'].forEach((k,i) => {
+    const vals = [kp,ki,kd];
+    const el = document.getElementById(k+'-val');
+    if (el) el.textContent = vals[i].toFixed(k==='kp'?3:6);
+  });
+}
+
+// ── Clear ─────────────────────────────────────────────────────
+document.getElementById('btn-clear').addEventListener('click', () => {
+  [chartMain, chartTerms, chartErr].forEach(c => {
+    c.data.labels=[];
+    c.data.datasets.forEach(d=>d.data=[]);
+    c.update();
+  });
+  document.getElementById('log').innerHTML='';
+  perf = { n:0, startTime:null, startSp:null, riseReached:false, riseTime:null, maxOut:0, sp:128 };
+  ['s-out','s-err','s-p','s-i','s-d','s-pwm'].forEach(id => document.getElementById(id).textContent='—');
+  ['m-os','m-ss','m-rt'].forEach(id => document.getElementById(id).textContent='—');
+  document.getElementById('m-n').textContent='0';
+});
+
+// ── Log ───────────────────────────────────────────────────────
+function log(msg, cls='') {
+  const el = document.getElementById('log');
+  const d = document.createElement('div');
+  d.className='ll '+(cls==='c'?'lc':cls==='e'?'le':'');
+  d.textContent=msg;
+  el.appendChild(d);
+  el.scrollTop=el.scrollHeight;
+}
+
+// ── Demo ──────────────────────────────────────────────────────
+let demoTimer=null;
+document.getElementById('btn-demo').addEventListener('click', () => {
+  if (demoTimer) { clearInterval(demoTimer); demoTimer=null; document.getElementById('btn-demo').textContent='Demo'; return; }
+  document.getElementById('btn-demo').textContent='■ Stop';
+  document.getElementById('dot').className='dot live';
+  document.getElementById('st').textContent='Demo Running';
+
+  let t=0, vol=0, integ=0, lastVol=0;
+  const Kp=12.6, Ki=0.157, Kd=0.039, sp=128, tau=800, dt=0.01;
+
+  demoTimer = setInterval(() => {
+    t += 10;
+    const err = sp - vol;
+    integ = Math.max(-200, Math.min(200, integ + err * dt));
+    const pT = Kp * err;
+    const iT = Ki * integ;
+    const dT = -Kd * (vol - lastVol) / dt;
+    lastVol = vol;
+    const pidOut = Math.max(0, Math.min(255, pT + iT + dT));
+    vol += (pidOut/255*255 - vol) * (10/tau) + (Math.random()-0.5)*0.4;
+    vol = Math.max(0, Math.min(255, vol));
+    const line = `${t},${sp},${vol.toFixed(2)},${(sp-vol).toFixed(2)},${pT.toFixed(3)},${iT.toFixed(3)},${dT.toFixed(3)},${Math.round(pidOut)},${Kp},${Ki},${Kd}`;
+    handleLine(line);
+  }, 30);
+});
+</script>
+</body>
+</html>
