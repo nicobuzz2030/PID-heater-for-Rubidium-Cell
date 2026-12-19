@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Ku Finder – Live Serial Plotter</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg:      #0b0e14;
+    --panel:   #13171f;
+    --border:  #1e2530;
+    --accent:  #00e5ff;
+    --green:   #00ff9d;
+    --orange:  #ff8c00;
+    --red:     #ff3d5a;
+    --muted:   #4a5568;
+    --text:    #c9d1e0;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    padding: 18px 28px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: var(--panel);
+  }
+
+  header h1 {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 1.2rem;
+    letter-spacing: 0.05em;
+    color: var(--accent);
+  }
+
+  header span {
+    font-size: 0.7rem;
+    color: var(--muted);
+    margin-left: auto;
+  }
+
+  .toolbar {
+    display: flex;
+    gap: 10px;
+    padding: 14px 28px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  button {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    padding: 8px 18px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    background: transparent;
+    color: var(--text);
+    transition: all 0.15s;
+    letter-spacing: 0.05em;
+  }
+
+  button:hover { border-color: var(--accent); color: var(--accent); }
+
+  #btn-connect {
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 700;
+  }
+  #btn-connect.connected {
+    border-color: var(--green);
+    color: var(--green);
+  }
+  #btn-connect.connected:hover {
+    border-color: var(--red);
+    color: var(--red);
+  }
+
+  select {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    padding: 8px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 4px;
+  }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    display: inline-block;
+    margin-right: 6px;
+    transition: background 0.3s;
+  }
+  .status-dot.live { background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 1s infinite; }
+  .status-dot.found { background: var(--orange); box-shadow: 0 0 6px var(--orange); }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 280px;
+    gap: 0;
+  }
+
+  .chart-area {
+    padding: 24px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .chart-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px;
+  }
+
+  .chart-box h2 {
+    font-family: 'Syne', sans-serif;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  canvas { display: block; }
+
+  .sidebar {
+    border-left: 1px solid var(--border);
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .sidebar-section {
+    padding: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar-section h3 {
+    font-family: 'Syne', sans-serif;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 14px;
+  }
+
+  .stat {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 10px;
+    font-size: 0.78rem;
+  }
+
+  .stat-label { color: var(--muted); }
+
+  .stat-value {
+    font-weight: 700;
+    color: var(--accent);
+    font-size: 1rem;
+  }
+
+  .stat-value.green { color: var(--green); }
+  .stat-value.orange { color: var(--orange); }
+
+  .result-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 12px;
+    font-size: 0.75rem;
+    line-height: 1.8;
+    color: var(--muted);
+  }
+
+  .result-box .highlight {
+    color: var(--green);
+    font-weight: 700;
+  }
+
+  .result-box.active {
+    border-color: var(--green);
+  }
+
+  #log {
+    flex: 1;
+    padding: 14px;
+    overflow-y: auto;
+    font-size: 0.68rem;
+    line-height: 1.7;
+    color: var(--muted);
+    max-height: 280px;
+  }
+
+  #log .log-line { border-bottom: 1px solid #1a1f2a; padding: 1px 0; }
+  #log .log-line.special { color: var(--orange); font-weight: 700; }
+  #log .log-line.found { color: var(--green); font-weight: 700; }
+
+  .no-serial {
+    padding: 20px;
+    font-size: 0.75rem;
+    color: var(--muted);
+    line-height: 1.7;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    margin: 24px 28px;
+  }
+
+  .no-serial a { color: var(--accent); }
+
+  #demo-badge {
+    font-size: 0.65rem;
+    padding: 3px 8px;
+    background: var(--orange);
+    color: #000;
+    border-radius: 3px;
+    font-weight: 700;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>⚡ Ku FINDER</h1>
+  <span>Ziegler-Nichols · RC Circuit · Live Serial Plotter</span>
+</header>
+
+<div class="toolbar">
+  <button id="btn-connect">▶ Connect Serial</button>
+  <select id="baud-select">
+    <option value="115200" selected>115200 baud</option>
+    <option value="9600">9600 baud</option>
+    <option value="57600">57600 baud</option>
+  </select>
+  <button id="btn-demo">Run Demo Simulation</button>
+  <button id="btn-clear">Clear</button>
+  <span><span class="status-dot" id="dot"></span><span id="status-text">Disconnected</span></span>
+  <span id="demo-badge" style="display:none">DEMO</span>
+</div>
+
+<div id="no-serial-warn" class="no-serial" style="display:none">
+  ⚠️ Web Serial is not supported in this browser. Use <strong>Chrome</strong> or <strong>Edge</strong> (desktop).
+  Alternatively, use the <strong>Demo</strong> button to preview the plotter with simulated data.
+</div>
+
+<main>
+  <div class="chart-area">
+    <div class="chart-box">
+      <h2>Output vs Setpoint</h2>
+      <canvas id="chart-main" height="200"></canvas>
+    </div>
+    <div class="chart-box">
+      <h2>Proportional Gain Kp (Sweep)</h2>
+      <canvas id="chart-kp" height="100"></canvas>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <div class="sidebar-section">
+      <h3>Live Readings</h3>
+      <div class="stat"><span class="stat-label">Kp current</span><span class="stat-value" id="live-kp">—</span></div>
+      <div class="stat"><span class="stat-label">Output</span><span class="stat-value green" id="live-out">—</span></div>
+      <div class="stat"><span class="stat-label">Error</span><span class="stat-value" id="live-err">—</span></div>
+      <div class="stat"><span class="stat-label">Samples</span><span class="stat-value" id="live-n">0</span></div>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>Z-N Results</h3>
+      <div class="result-box" id="result-box">
+        Waiting for oscillation detection…<br/>
+        Ku and Pu will appear here.
+      </div>
+    </div>
+
+    <div class="sidebar-section" style="flex:1">
+      <h3>Serial Log</h3>
+    </div>
+    <div id="log"></div>
+  </div>
+</main>
+
+<script>
+// ── Chart setup ────────────────────────────────────────────
+const MAX_POINTS = 600;
+
+const ctxMain = document.getElementById('chart-main').getContext('2d');
+const ctxKp   = document.getElementById('chart-kp').getContext('2d');
+
+const commonOptions = {
+  animation: false,
+  responsive: true,
+  interaction: { mode: 'index', intersect: false },
+  plugins: { legend: { labels: { color: '#4a5568', font: { family: 'JetBrains Mono', size: 11 } } } },
+  scales: {
+    x: { ticks: { color: '#4a5568', maxTicksLimit: 8, font: { size: 10 } }, grid: { color: '#1e2530' } },
+    y: { ticks: { color: '#4a5568', font: { size: 10 } }, grid: { color: '#1e2530' } }
+  }
+};
+
+const mainChart = new Chart(ctxMain, {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [
+      { label: 'Setpoint', data: [], borderColor: '#4a5568', borderDash: [4,4], pointRadius: 0, borderWidth: 1.5 },
+      { label: 'Output',   data: [], borderColor: '#00e5ff', pointRadius: 0, borderWidth: 2 },
+    ]
+  },
+  options: { ...commonOptions, scales: { ...commonOptions.scales, y: { ...commonOptions.scales.y, min: 0, max: 260 } } }
+});
+
+const kpChart = new Chart(ctxKp, {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [
+      { label: 'Kp', data: [], borderColor: '#ff8c00', pointRadius: 0, borderWidth: 2, fill: true,
+        backgroundColor: 'rgba(255,140,0,0.08)' }
+    ]
+  },
+  options: commonOptions
+});
+
+// ── State ──────────────────────────────────────────────────
+let port, reader, readLoopRunning = false;
+let demoInterval = null;
+let kuFound = false, kuVal = null, puVal = null;
+let sampleCount = 0;
+
+// ── DOM refs ───────────────────────────────────────────────
+const btnConnect  = document.getElementById('btn-connect');
+const btnDemo     = document.getElementById('btn-demo');
+const btnClear    = document.getElementById('btn-clear');
+const dot         = document.getElementById('dot');
+const statusText  = document.getElementById('status-text');
+const liveKp      = document.getElementById('live-kp');
+const liveOut     = document.getElementById('live-out');
+const liveErr     = document.getElementById('live-err');
+const liveN       = document.getElementById('live-n');
+const resultBox   = document.getElementById('result-box');
+const logEl       = document.getElementById('log');
+const demoBadge   = document.getElementById('demo-badge');
+const noSerial    = document.getElementById('no-serial-warn');
+
+// ── Serial availability check ──────────────────────────────
+if (!('serial' in navigator)) noSerial.style.display = 'block';
+
+// ── Connect / disconnect ───────────────────────────────────
+btnConnect.addEventListener('click', async () => {
+  if (port) { await disconnect(); return; }
+  try {
+    port = await navigator.serial.requestPort();
+    const baud = parseInt(document.getElementById('baud-select').value);
+    await port.open({ baudRate: baud });
+    setConnected(true);
+    readLoop();
+  } catch(e) {
+    addLog('Connection failed: ' + e.message, 'special');
+  }
+});
+
+async function disconnect() {
+  readLoopRunning = false;
+  try { await reader?.cancel(); } catch(_) {}
+  try { await port?.close(); } catch(_) {}
+  port = null; reader = null;
+  setConnected(false);
+}
+
+function setConnected(v) {
+  dot.className = 'status-dot' + (v ? ' live' : '');
+  statusText.textContent = v ? 'Connected – Reading…' : 'Disconnected';
+  btnConnect.textContent = v ? '■ Disconnect' : '▶ Connect Serial';
+  btnConnect.className = v ? 'connected' : '';
+}
+
+// ── Serial read loop ───────────────────────────────────────
+async function readLoop() {
+  readLoopRunning = true;
+  const decoder = new TextDecoderStream();
+  port.readable.pipeTo(decoder.writable);
+  const inputStream = decoder.readable.pipeThrough(new TransformStream(new LineBreakTransformer()));
+  reader = inputStream.getReader();
+  try {
+    while (readLoopRunning) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      handleLine(value);
+    }
+  } catch(e) {
+    if (readLoopRunning) addLog('Read error: ' + e.message, 'special');
+  }
+}
+
+class LineBreakTransformer {
+  constructor() { this.buf = ''; }
+  transform(chunk, ctrl) {
+    this.buf += chunk;
+    const lines = this.buf.split('\n');
+    this.buf = lines.pop();
+    lines.forEach(l => ctrl.enqueue(l.trim()));
+  }
+  flush(ctrl) { if (this.buf) ctrl.enqueue(this.buf); }
+}
+
+// ── Parse & handle a line ──────────────────────────────────
+function handleLine(line) {
+  if (!line) return;
+
+  if (line.startsWith('#')) {
+    addLog(line, line.includes('OSCILLATION') || line.includes('Ku =') ? 'found' : 'special');
+    parseResultComment(line);
+    return;
+  }
+
+  // Expected CSV: TIME_MS,KP,SETPOINT,OUTPUT,ERROR
+  if (line.startsWith('TIME')) return; // header
+
+  const parts = line.split(',');
+  if (parts.length < 5) return;
+
+  const [t, kp, sp, out, err] = parts.map(Number);
+  pushPoint(t, kp, sp, out, err);
+}
+
+function parseResultComment(line) {
+  const kuMatch = line.match(/Ku\s*=\s*([\d.]+)/);
+  const puMatch = line.match(/Pu\s*=\s*([\d.]+)/);
+  const kpMatch = line.match(/Kp\s*=\s*([\d.]+)/);
+  const kiMatch = line.match(/Ki\s*=\s*([\d.]+)/);
+  const kdMatch = line.match(/Kd\s*=\s*([\d.]+)/);
+
+  if (kuMatch) kuVal = parseFloat(kuMatch[1]);
+  if (puMatch) puVal = parseFloat(puMatch[1]);
+
+  if (kdMatch && kuVal && puVal) {
+    kuFound = true;
+    dot.className = 'status-dot found';
+    statusText.textContent = 'Oscillation Detected!';
+    resultBox.className = 'result-box active';
+    resultBox.innerHTML = `
+      <span class="highlight">✓ OSCILLATION FOUND</span><br/>
+      Ku &nbsp;= <span class="highlight">${kuVal.toFixed(3)}</span><br/>
+      Pu &nbsp;= <span class="highlight">${puVal.toFixed(1)} ms</span><br/>
+      ──────────────────<br/>
+      Kp = <span class="highlight">${(0.6*kuVal).toFixed(4)}</span><br/>
+      Ki = <span class="highlight">${(puVal/2000).toFixed(6)}</span><br/>
+      Kd = <span class="highlight">${(puVal/8000).toFixed(6)}</span>
+    `;
+  }
+}
+
+function pushPoint(t, kp, sp, out, err) {
+  sampleCount++;
+  const label = (t/1000).toFixed(2) + 's';
+
+  [mainChart, kpChart].forEach(c => {
+    c.data.labels.push(label);
+    if (c.data.labels.length > MAX_POINTS) c.data.labels.shift();
+  });
+
+  mainChart.data.datasets[0].data.push(sp);
+  mainChart.data.datasets[1].data.push(out);
+  mainChart.data.datasets.forEach(ds => { if (ds.data.length > MAX_POINTS) ds.data.shift(); });
+
+  kpChart.data.datasets[0].data.push(kp);
+  if (kpChart.data.datasets[0].data.length > MAX_POINTS) kpChart.data.datasets[0].data.shift();
+
+  mainChart.update('none');
+  kpChart.update('none');
+
+  liveKp.textContent = kp.toFixed(3);
+  liveOut.textContent = out.toFixed(1);
+  liveErr.textContent = err.toFixed(1);
+  liveN.textContent = sampleCount;
+}
+
+// ── Log helper ─────────────────────────────────────────────
+function addLog(msg, cls='') {
+  const d = document.createElement('div');
+  d.className = 'log-line ' + cls;
+  d.textContent = msg;
+  logEl.appendChild(d);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ── Clear ──────────────────────────────────────────────────
+btnClear.addEventListener('click', () => {
+  [mainChart, kpChart].forEach(c => {
+    c.data.labels = [];
+    c.data.datasets.forEach(ds => ds.data = []);
+    c.update();
+  });
+  logEl.innerHTML = '';
+  sampleCount = 0;
+  kuFound = false; kuVal = null; puVal = null;
+  liveKp.textContent = liveOut.textContent = liveErr.textContent = '—';
+  liveN.textContent = '0';
+  resultBox.className = 'result-box';
+  resultBox.textContent = 'Waiting for oscillation detection…';
+  dot.className = 'status-dot' + (port ? ' live' : '');
+});
+
+// ── Demo simulation ────────────────────────────────────────
+btnDemo.addEventListener('click', () => {
+  if (demoInterval) { clearInterval(demoInterval); demoInterval = null; demoBadge.style.display='none'; btnDemo.textContent='Run Demo Simulation'; return; }
+  btnDemo.textContent = '■ Stop Demo';
+  demoBadge.style.display = 'inline';
+
+  let t = 0, kp = 0, phase = 0;
+  const tau = 1000, sp = 128;
+  let voltage = 64;
+
+  demoInterval = setInterval(() => {
+    t += 10;
+
+    // Ramp kp every 2s
+    if (t % 2000 === 0) kp = Math.min(kp + 0.5, 25);
+
+    // Simple RC model: voltage approaches pwm_drive with time constant tau
+    const drive = Math.min(Math.max(kp * (sp - voltage), 0), 255);
+    voltage += (drive/255 * 255 - voltage) * (10 / tau);
+
+    // Add oscillation noise proportional to kp
+    const noise = (kp > 18) ? Math.sin(phase) * (kp - 18) * 3 : 0;
+    phase += 0.2;
+    voltage = Math.min(Math.max(voltage + noise, 0), 255);
+
+    const err = sp - voltage;
+    handleLine(`${t},${kp.toFixed(3)},${sp},${voltage.toFixed(2)},${err.toFixed(2)}`);
+
+    // Simulate detection around kp=21
+    if (kp >= 21 && !kuFound) {
+      handleLine('# =============================================');
+      handleLine('# OSCILLATION DETECTED!  Ku = 21.000');
+      handleLine('# Pu = 314.2 ms');
+      handleLine('# Z-N PID Coefficients:');
+      handleLine('#   Kp = 12.6000');
+      handleLine('#   Ki = 0.157100');
+      handleLine('#   Kd = 0.039275');
+      handleLine('# =============================================');
+      clearInterval(demoInterval);
+      demoInterval = null;
+      demoBadge.style.display='none';
+      btnDemo.textContent='Run Demo Simulation';
+    }
+  }, 30);
+});
+</script>
+</body>
+</html>
